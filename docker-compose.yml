@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: prior_auth
+      POSTGRES_PASSWORD: prior_auth
+      POSTGRES_DB: prior_auth
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./scripts/create-test-database.sql:/docker-entrypoint-initdb.d/create-test-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prior_auth"]
+      interval: 2s
+      retries: 15
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://prior_auth:prior_auth@db:5432/prior_auth
+      IDENTITY_TOKEN_SECRET: ${IDENTITY_TOKEN_SECRET:-local-development-only-secret-change-me}
+    # Migrate and seed on start-up: fine for local use; in AWS, migrations run as a
+    # separate deployment step.
+    command: sh -c "alembic upgrade head && seed-data && uvicorn prior_auth.main:app_from_environment --factory --host 0.0.0.0 --port 8000 --no-access-log"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
