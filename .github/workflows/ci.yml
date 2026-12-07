@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: prior_auth
+          POSTGRES_PASSWORD: prior_auth
+          POSTGRES_DB: prior_auth_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prior_auth"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://prior_auth:prior_auth@localhost:5432/prior_auth_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack and smoke-test it
+        run: |
+          docker compose up --build --detach --wait
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          TOKEN=$(docker compose exec -T api dev-token office-maine)
+          curl -sf localhost:8000/v1/office/requests -H "Authorization: Bearer $TOKEN"
+      - if: failure()
+        run: docker compose logs
